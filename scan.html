@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>AR Scan - Large Catalog</title>
+  <!-- Served from our own server, not a CDN: the phone only needs to reach this machine on the
+       local network. Loading these from the internet meant that on a wifi without internet
+       access A-Frame silently never initialised — no error, just no AR at all. -->
+  <script src="vendor/aframe.min.js"></script>
+  <script src="vendor/mindar-image-aframe.prod.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: sans-serif; background: #000; }
+    #preview { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 500; }
+    #overlay {
+      position: fixed; inset: 0; z-index: 999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; color: #fff; pointer-events: none; text-align: center; padding: 24px;
+      box-sizing: border-box;
+    }
+    #overlay-text {
+      font-size: 17px; background: rgba(0,0,0,0.55);
+      padding: 10px 18px; border-radius: 12px;
+    }
+    #overlay-spinner {
+      display: none;
+      width: 40px; height: 40px;
+      border: 4px solid rgba(255,255,255,0.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: overlay-spin 0.8s linear infinite;
+    }
+    @keyframes overlay-spin { to { transform: rotate(360deg); } }
+    #debug {
+      position: fixed; bottom: 56px; left: 12px; right: 12px; z-index: 999;
+      color: #9f9; background: rgba(0,0,0,0.6); font-size: 11px;
+      padding: 6px 8px; border-radius: 6px; pointer-events: none;
+      font-family: monospace; direction: ltr; text-align: left; display: none;
+    }
+    #record-btn {
+      position: fixed; bottom: 12px; right: 12px; z-index: 999;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: rgba(0,0,0,0.6); border: 3px solid #fff;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0;
+    }
+    #record-btn .dot {
+      width: 24px; height: 24px; border-radius: 50%; background: #e33;
+      transition: border-radius 150ms ease, width 150ms ease, height 150ms ease;
+    }
+    #record-btn.recording .dot {
+      border-radius: 4px; width: 20px; height: 20px;
+    }
+    #record-btn.recording { border-color: #e33; }
+    /* Sits just left of the record button so the two form one bottom-right cluster. */
+    #sound-btn {
+      position: fixed; bottom: 12px; right: 80px; z-index: 999;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: rgba(0,0,0,0.6); border: 3px solid #fff;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0; font-size: 22px; line-height: 1; color: #fff;
+    }
+    #sound-btn.on { border-color: #6bd06b; }
+    #record-timer {
+      position: fixed; bottom: 76px; right: 12px; z-index: 999;
+      color: #fff; background: rgba(0,0,0,0.6); font-size: 12px;
+      padding: 3px 10px; border-radius: 10px; display: none;
+      font-family: monospace;
+    }
+    #record-preview {
+      position: fixed; inset: 0; z-index: 1100; background: rgba(0,0,0,0.9);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      gap: 16px; padding: 24px; box-sizing: border-box;
+    }
+    #record-preview video { max-width: 100%; max-height: 65vh; border-radius: 10px; }
+    #record-preview .actions { display: flex; gap: 12px; }
+    #record-preview button, #record-preview a {
+      background: #4f7cff; color: #fff; border: none; padding: 10px 20px;
+      border-radius: 20px; font-size: 14px; text-decoration: none;
+    }
+    #record-preview .close-btn { background: #333; }
+    #record-info {
+      color: #9f9; font-size: 11px; font-family: monospace;
+      direction: ltr; text-align: center;
+    }
+    #ar-container, #ar-container a-scene { position: fixed; inset: 0; z-index: 1; }
+    /* A-Frame normally hides <a-assets> itself. If it ever fails to load, this keeps the raw
+       content <video> from rendering as a plain full-screen element and masquerading as AR. */
+    a-assets { display: none; }
+    #tap-start {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.75); color: #fff;
+      display: none; align-items: center; justify-content: center;
+      font-size: 18px; text-align: center; padding: 24px; box-sizing: border-box;
+    }
+    /* last camera frame, held on screen while the AR camera spins up so the
+       handoff never shows a black gap (phones can't run two camera streams at once) */
+    #freeze {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 600; display: none;
+      opacity: 1; transition: opacity 220ms ease-out;
+    }
+  </style>
+</head>
+<body>
+  <div id="overlay">
+    <div id="overlay-spinner"></div>
+    <div id="overlay-text">در حال جستجو...</div>
+  </div>
+  <video id="preview" autoplay playsinline muted></video>
+  <button id="sound-btn" aria-label="صدا">🔇</button>
+  <button id="record-btn"><div class="dot"></div></button>
+  <div id="record-timer">00:00</div>
+  <div id="ar-container"></div>
+  <canvas id="freeze"></canvas>
+  <div id="debug"></div>
+  <div id="tap-start">برای شروع دوربین، اینجا رو لمس کن</div>
+
+  <div id="record-preview">
+    <video id="record-preview-video" playsinline controls autoplay loop></video>
+    <div id="record-info"></div>
+    <div class="actions">
+      <a id="record-download" download="ar-clip.webm">دانلود ویدیو</a>
+      <button id="record-close" class="close-btn">بستن</button>
+    </div>
+  </div>
+
+  <script>
+  (async function () {
+    const DETECT_W = 480, DETECT_H = 640;
+    const LOST_TIMEOUT_MS = 300;
+
+    const overlay = document.getElementById("overlay");
+    const overlayText = document.getElementById("overlay-text");
+    const overlaySpinner = document.getElementById("overlay-spinner");
+    const previewVideo = document.getElementById("preview");
+    const arContainer = document.getElementById("ar-container");
+    const soundBtn = document.getElementById("sound-btn");
+    const recordBtn = document.getElementById("record-btn");
+    const recordTimer = document.getElementById("record-timer");
+    const recordPreview = document.getElementById("record-preview");
+    const recordPreviewVideo = document.getElementById("record-preview-video");
+    const recordDownload = document.getElementById("record-download");
+    const recordClose = document.getElementById("record-close");
+    const recordInfo = document.getElementById("record-info");
+    const tapStart = document.getElementById("tap-start");
+    const freeze = document.getElementById("freeze");
+    const freezeCtx = freeze.getContext("2d");
+    const debugEl = document.getElementById("debug");
+
+    // add ?debug to the URL to see where the found -> playing time actually goes
+    const DEBUG = new URLSearchParams(location.search).has("debug");
+    let marks = null;
+    function mark(name) {
+      if (!DEBUG || !marks) return;
+      marks[name] = Math.round(performance.now() - marks._t0);
+      debugEl.style.display = "block";
+      debugEl.textContent = Object.keys(marks)
+        .filter((k) => k !== "_t0")
+        .map((k) => `${k}:${marks[k]}`)
+        .join("  ");
+    }
+
+    let rawStream = null;
+    let ws = null;
+    let searching = false;
+    let waitingForResponse = false;
+    let sendTimer = null;
+    let lostTimer = null;
+    let currentVideoEl = null;
+
+    const captureCanvas = document.createElement("canvas");
+    captureCanvas.width = DETECT_W;
+    captureCanvas.height = DETECT_H;
+    const captureCtx = captureCanvas.getContext("2d");
+
+    function wsUrl() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      return `${proto}//${location.host}/ws/detect`;
+    }
+
+    function setStatus(text, opts) {
+      opts = opts || {};
+      if (!text) {
+        overlay.style.display = "none";
+        return;
+      }
+      overlay.style.display = "flex";
+      overlayText.textContent = text;
+      overlaySpinner.style.display = opts.spinner ? "block" : "none";
+    }
+
+    async function tryPlayPreview() {
+      try {
+        await previewVideo.play();
+        tapStart.style.display = "none";
+        return true;
+      } catch {
+        tapStart.style.display = "flex";
+        return false;
+      }
+    }
+
+    // Opening a camera on a phone costs several hundred ms, and MindAR opens its own the moment
+    // the AR scene starts — right when the user is waiting. So we open the camera once, and hand
+    // MindAR a *clone* of that stream instead: clones share the same camera source (no new
+    // negotiation, no delay), and MindAR's teardown stopping the cloned tracks won't kill ours.
+    // ?noclone disables this and lets MindAR open its own camera. Some Android builds report
+    // bogus dimensions for a cloned track's loadedmetadata, and MindAR builds its projection
+    // matrix from exactly those numbers — so a bad clone shows content unanchored and flat
+    // rather than locked onto the target.
+    const USE_STREAM_CLONE = !new URLSearchParams(location.search).has("noclone");
+    const USE_PRESERVE_DRAWING_BUFFER = !new URLSearchParams(location.search).has("nopdb");
+
+    // Tracking smoothing. Stock MindAR is 0.001 / 1000, which shakes noticeably on handheld
+    // phones; these are damped starting points. Lower = steadier but laggier, on both.
+    const FILTER_MIN_CF = parseFloat(new URLSearchParams(location.search).get("mincf")) || 0.0001;
+    const FILTER_BETA = parseFloat(new URLSearchParams(location.search).get("beta")) || 10;
+
+    const nativeGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const wantsVideoOnly = constraints && constraints.video && !constraints.audio;
+      if (USE_STREAM_CLONE && wantsVideoOnly && rawStream && rawStream.active) {
+        try {
+          return rawStream.clone();
+        } catch (err) {
+          console.warn("stream clone failed, falling back to a fresh camera:", err);
+        }
+      }
+      return nativeGetUserMedia(constraints);
+    };
+
+    async function startRawCamera() {
+      if (rawStream && rawStream.active) {
+        previewVideo.srcObject = rawStream;
+        await tryPlayPreview();
+        return;
+      }
+      // Use the exact same constraints MindAR uses for its own AR camera (facingMode only, no
+      // resolution hints). Asking for a specific size makes the phone pick a cropped sensor mode,
+      // which made this preview look zoomed in compared to the wide AR camera it hands off to.
+      rawStream = await nativeGetUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      previewVideo.srcObject = rawStream;
+      previewVideo.onloadedmetadata = () => tryPlayPreview();
+      await tryPlayPreview();
+    }
+
+    // Detach the preview element but keep the underlying camera stream running — it stays the
+    // shared source that MindAR clones from, so nothing has to reopen the camera later.
+    function detachPreview() {
+      previewVideo.style.display = "none";
+    }
+
+    function reattachPreview() {
+      previewVideo.style.display = "";
+      if (rawStream && rawStream.active && previewVideo.srcObject !== rawStream) {
+        previewVideo.srcObject = rawStream;
+      }
+    }
+
+    function connectWs() {
+      ws = new WebSocket(wsUrl());
+      ws.binaryType = "arraybuffer";
+      ws.onopen = () => {
+        setStatus("در حال جستجو...");
+        beginSearchLoop();
+      };
+      ws.onmessage = (ev) => {
+        waitingForResponse = false;
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (msg.error) {
+          console.error("detect error:", msg.error);
+          return;
+        }
+        if (msg.targetIndex !== -1) {
+          onMatch(msg);
+        }
+      };
+      ws.onclose = () => {
+        stopSearchLoop();
+        setStatus("اتصال به سرور قطع شد، تلاش مجدد...");
+        setTimeout(connectWs, 1500);
+      };
+      ws.onerror = () => ws.close();
+    }
+
+    function beginSearchLoop() {
+      if (searching) return;
+      searching = true;
+      sendTimer = setInterval(sendFrame, 300);
+    }
+
+    function stopSearchLoop() {
+      searching = false;
+      if (sendTimer) clearInterval(sendTimer);
+      sendTimer = null;
+      waitingForResponse = false;
+    }
+
+    function sendFrame() {
+      if (!searching || waitingForResponse) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!previewVideo.videoWidth) return;
+
+      const vw = previewVideo.videoWidth, vh = previewVideo.videoHeight;
+      const scale = Math.max(DETECT_W / vw, DETECT_H / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (DETECT_W - dw) / 2, dy = (DETECT_H - dh) / 2;
+      captureCtx.drawImage(previewVideo, dx, dy, dw, dh);
+
+      captureCanvas.toBlob(
+        (blob) => {
+          if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+          waitingForResponse = true;
+          ws.send(blob);
+        },
+        "image/jpeg",
+        0.6
+      );
+    }
+
+    // Hold the last camera frame on screen, then release the camera right away.
+    // Most phones only allow one stream from a given camera, so keeping ours open
+    // while MindAR opens its own is what made the screen go black mid-handoff.
+    function freezeCurrentFrame(videoEl) {
+      const src = videoEl || previewVideo;
+      if (!src || !src.videoWidth) return;
+      freeze.width = src.videoWidth;
+      freeze.height = src.videoHeight;
+      freezeCtx.drawImage(src, 0, 0);
+      freeze.style.transition = "none";
+      freeze.style.opacity = "1";
+      freeze.style.display = "block";
+    }
+
+    // MindAR reads the camera video's dimensions on loadedmetadata and builds its projection
+    // matrix from them. If those come back 0 or wrong, content renders unanchored — so surface
+    // them next to the timing marks.
+    // No devtools on the phone, so surface hard failures (a WebGL context that won't create, a
+    // component that throws during init) right on the debug strip instead of losing them.
+    if (DEBUG) {
+      window.addEventListener("error", (e) => {
+        debugEl.style.display = "block";
+        debugEl.style.whiteSpace = "pre";
+        debugEl.textContent += "\nERR: " + (e.message || e.error || "unknown");
+      });
+      window.addEventListener("unhandledrejection", (e) => {
+        debugEl.style.display = "block";
+        debugEl.style.whiteSpace = "pre";
+        debugEl.textContent += "\nREJ: " + ((e.reason && e.reason.message) || e.reason || "unknown");
+      });
+    }
+
+    // Probes whether this device can encode MP4 on-device via WebCodecs. Android's MediaRecorder
+    // only produces usable WebM, which iOS and social apps reject — so if this reports supported,
+    // we can build the MP4 here with the phone's hardware encoder instead of on the server.
+    async function probeWebCodecs() {
+      if (!DEBUG) return;
+      const parts = [
+        `VideoEncoder:${!!window.VideoEncoder}`,
+        `AudioEncoder:${!!window.AudioEncoder}`,
+        `TrackProcessor:${!!window.MediaStreamTrackProcessor}`,
+      ];
+      try {
+        if (window.VideoEncoder) {
+          const v = await VideoEncoder.isConfigSupported({
+            codec: "avc1.42001f",
+            width: 720,
+            height: 1280,
+            bitrate: 4_000_000,
+            framerate: 30,
+          });
+          parts.push(`h264:${v.supported ? "yes" : "NO"}`);
+        }
+        if (window.AudioEncoder) {
+          const a = await AudioEncoder.isConfigSupported({
+            codec: "mp4a.40.2",
+            sampleRate: 48000,
+            numberOfChannels: 1,
+            bitrate: 128000,
+          });
+          parts.push(`aac:${a.supported ? "yes" : "NO"}`);
+        }
+      } catch (err) {
+        parts.push("probeErr:" + ((err && err.message) || err));
+      }
+      debugEl.style.display = "block";
+      debugEl.style.whiteSpace = "pre";
+      debugEl.textContent += "\nWC " + parts.join(" ");
+    }
+
+    // The scene's "loaded" never fires on Android and nothing throws, so ask A-Frame directly
+    // how far it actually got: whether the renderer/canvas exist, whether <a-assets> finished,
+    // and whether MindAR's system and video element were ever created.
+    function dumpSceneState(scene, assets) {
+      const arVideo = findArVideo();
+      const sys = scene.systems && scene.systems["mindar-image-system"];
+      const lines = [
+        `AFRAME:${!!window.AFRAME} MINDAR:${!!(window.MINDAR && window.MINDAR.IMAGE)}`,
+        `hasLoaded:${!!scene.hasLoaded} renderStarted:${!!scene.renderStarted}`,
+        `renderer:${!!scene.renderer} canvas:${!!scene.canvas} isPlaying:${!!scene.isPlaying}`,
+        `assetsLoaded:${!!assets.hasLoaded} mindarSys:${!!sys}`,
+        `arVideo:${arVideo ? arVideo.videoWidth + "x" + arVideo.videoHeight : "none"}`,
+        `filter minCF:${FILTER_MIN_CF} beta:${FILTER_BETA}`,
+      ];
+      debugEl.style.display = "block";
+      debugEl.style.whiteSpace = "pre";
+      debugEl.textContent += "\n" + lines.join("\n");
+    }
+
+    function reportArCameraDims() {
+      if (!DEBUG) return;
+      const v = findArVideo();
+      const line = v
+        ? `arCam: ${v.videoWidth}x${v.videoHeight} attr:${v.getAttribute("width")}x${v.getAttribute("height")} clone:${USE_STREAM_CLONE ? "on" : "off"}`
+        : `arCam: NOT FOUND clone:${USE_STREAM_CLONE ? "on" : "off"}`;
+      debugEl.style.display = "block";
+      debugEl.style.whiteSpace = "pre";
+      debugEl.textContent += "\n" + line;
+    }
+
+    function findArVideo() {
+      return Array.from(document.querySelectorAll("video")).find(
+        (v) => v !== previewVideo && v !== currentVideoEl && v.videoWidth > 0
+      );
+    }
+
+    function waitForPreviewFrame(maxWaitMs) {
+      return new Promise((resolve) => {
+        const start = performance.now();
+        function check() {
+          if (previewVideo.readyState >= 2 && previewVideo.videoWidth > 0) {
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          } else if (performance.now() - start > maxWaitMs) {
+            resolve();
+          } else {
+            requestAnimationFrame(check);
+          }
+        }
+        check();
+      });
+    }
+
+    function releaseFreeze() {
+      freeze.style.transition = "";
+      freeze.style.opacity = "0";
+      setTimeout(() => {
+        freeze.style.display = "none";
+      }, 260);
+    }
+
+    // Ask the browser where the .mind request actually spent its time. Halving the bytes changed
+    // nothing, so the cost isn't the transfer — this splits out connection setup, waiting on the
+    // server (TTFB) and the download itself, and confirms whether gzip was applied at all.
+    function reportFetchTiming(url) {
+      if (!DEBUG) return;
+      setTimeout(() => {
+        const entries = performance.getEntriesByType("resource").filter((e) => e.name.includes(url));
+        const e = entries[entries.length - 1];
+        if (!e) return;
+        const kb = (n) => Math.round((n || 0) / 1024);
+        const parts = [
+          `stall:${Math.round(e.requestStart - e.startTime)}`,
+          `tls:${e.secureConnectionStart ? Math.round(e.connectEnd - e.secureConnectionStart) : 0}`,
+          `ttfb:${Math.round(e.responseStart - e.requestStart)}`,
+          `dl:${Math.round(e.responseEnd - e.responseStart)}`,
+          `wire:${kb(e.encodedBodySize)}KB`,
+          `raw:${kb(e.decodedBodySize)}KB`,
+        ];
+        debugEl.style.display = "block";
+        debugEl.textContent += "\n" + parts.join("  ");
+        debugEl.style.whiteSpace = "pre";
+      }, 0);
+    }
+
+    async function onMatch(info) {
+      stopSearchLoop();
+      marks = { _t0: performance.now() };
+      mark("found");
+
+      // Start pulling the target's .mind immediately, in parallel with building the scene.
+      // MindAR fetches it itself once it initialises; by then this has already populated the
+      // HTTP cache, so its own request is a cheap revalidation instead of a full download.
+      fetch(info.mindUrl).then(
+        () => {
+          mark("mindFetched");
+          reportFetchTiming(info.mindUrl);
+        },
+        () => {}
+      );
+
+      setStatus("پیدا شد!", { spinner: true });
+      freezeCurrentFrame();
+      detachPreview();
+      buildArScene(info);
+      mark("sceneBuilt");
+    }
+
+    // waits until MindAR's own camera video is actually painting real frames
+    // (not just "ready to start"), so we only drop the frozen frame once there's
+    // a live picture behind it
+    function waitForArVideoFrame(maxWaitMs) {
+      return new Promise((resolve) => {
+        const start = performance.now();
+        function check() {
+          const candidates = Array.from(document.querySelectorAll("video")).filter(
+            (v) => v !== previewVideo && v !== currentVideoEl
+          );
+          const hasFrame = candidates.some((v) => v.readyState >= 2 && v.videoWidth > 0);
+          if (hasFrame) {
+            // give the compositor a couple of frames to actually paint it
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          } else if (performance.now() - start > maxWaitMs) {
+            resolve();
+          } else {
+            requestAnimationFrame(check);
+          }
+        }
+        check();
+      });
+    }
+
+    function buildArScene(info) {
+      arContainer.innerHTML = "";
+      const scene = document.createElement("a-scene");
+      let handedOff = false;
+      const doHandoff = async () => {
+        if (handedOff) return;
+        handedOff = true;
+        await waitForArVideoFrame(2000);
+        mark("arVideo");
+        releaseFreeze();
+      };
+      // A-Frame's own "loaded" fires once three.js/the WebGL context are up — the gap between
+      // this and arReady is MindAR's own startup (parsing .mind, worker setup, tracking start).
+      scene.addEventListener("loaded", () => mark("sceneLoaded"));
+      scene.addEventListener("arReady", () => {
+        mark("arReady");
+        reportArCameraDims();
+        doHandoff();
+      });
+      scene.addEventListener("arError", doHandoff);
+      setTimeout(doHandoff, 2500); // fallback in case the event never fires
+      scene.setAttribute("color-space", "sRGB");
+      // A-Frame separates component properties with ";" — the inherited "colorManagement: true,
+      // physicallyCorrectLights" was one malformed property, not two.
+      // preserveDrawingBuffer keeps the WebGL framebuffer readable after each frame, which the
+      // recorder needs to drawImage() this canvas onto its own. Some Android GPUs fail to create
+      // a context with it, which kills the whole scene, so ?nopdb turns it off to isolate that.
+      const rendererProps = ["colorManagement: true", "physicallyCorrectLights: true"];
+      if (USE_PRESERVE_DRAWING_BUFFER) rendererProps.push("preserveDrawingBuffer: true");
+      scene.setAttribute("renderer", rendererProps.join("; "));
+      scene.setAttribute("vr-mode-ui", "enabled: false");
+      scene.setAttribute("loading-screen", "enabled: false");
+      scene.setAttribute("device-orientation-permission-ui", "enabled: true");
+      // MindAR smooths the tracking matrix with a One Euro filter, where
+      // cutoff = filterMinCF + filterBeta * speed. Its stock filterBeta of 1000 means any hand
+      // movement at all pushes the cutoff high enough that smoothing effectively switches off —
+      // which is the shake. Lower beta keeps smoothing alive while the phone moves; lower minCF
+      // steadies it while held still. Both cost a little lag, so they're tunable per-venue via
+      // ?mincf= and ?beta= rather than baked in.
+      scene.setAttribute(
+        "mindar-image",
+        `imageTargetSrc: ${info.mindUrl}; autoStart: true; uiScanning: no; uiLoading: no;` +
+          ` filterMinCF: ${FILTER_MIN_CF}; filterBeta: ${FILTER_BETA};`
+      );
+
+      // A-Frame holds back the scene's "loaded" event until every <a-assets> child reports ready,
+      // and MindAR only starts once the scene is loaded. That put the content video's download on
+      // the critical path — measured at ~3s, which was the entire "found -> playing" delay.
+      // A short timeout lets the scene come up immediately; the video keeps loading in the
+      // background and plays as soon as it has data.
+      const assets = document.createElement("a-assets");
+      assets.setAttribute("timeout", "50");
+      assets.addEventListener("loaded", () => mark("assetsLoaded"));
+      scene.addEventListener("renderstart", () => mark("renderStart"));
+      if (DEBUG) setTimeout(() => dumpSceneState(scene, assets), 3000);
+
+      const camera = document.createElement("a-camera");
+      camera.setAttribute("position", "0 0 0");
+      camera.setAttribute("look-controls", "enabled: false");
+
+      const targetEntity = document.createElement("a-entity");
+      targetEntity.setAttribute("mindar-image-target", "targetIndex: 0");
+
+      if (info.type === "model") {
+        const modelEntity = document.createElement("a-entity");
+        modelEntity.setAttribute("gltf-model", "url(" + info.model + ")");
+        const scale = info.scale || 0.1;
+        modelEntity.setAttribute("scale", `${scale} ${scale} ${scale}`);
+        const pos = info.position || [0, 0, 0];
+        modelEntity.setAttribute("position", pos.join(" "));
+        const rot = info.rotation || [0, 0, 0];
+        modelEntity.setAttribute("rotation", rot.join(" "));
+        modelEntity.setAttribute("visible", "false");
+
+        if (info.rotate) {
+          const speed = info.rotateSpeed || 30;
+          const durMs = Math.max(200, (360 / speed) * 1000);
+          modelEntity.setAttribute(
+            "animation__spin",
+            `property: rotation; from: ${rot[0]} ${rot[1]} ${rot[2]}; to: ${rot[0]} ${rot[1] + 360} ${rot[2]}; loop: true; dur: ${durMs}; easing: linear`
+          );
+        }
+
+        targetEntity.appendChild(modelEntity);
+        targetEntity.addEventListener("targetFound", () => {
+          clearTimeout(lostTimer);
+          mark("targetFound");
+          setStatus("");
+          modelEntity.setAttribute("visible", "true");
+        });
+        targetEntity.addEventListener("targetLost", () => {
+          modelEntity.setAttribute("visible", "false");
+          setStatus("...");
+          scheduleReset();
+        });
+      } else {
+        const videoId = "scan-video";
+        const videoEl = document.createElement("video");
+        videoEl.setAttribute("id", videoId);
+        videoEl.setAttribute("src", info.video);
+        videoEl.setAttribute("preload", "auto");
+        videoEl.setAttribute("loop", "true");
+        videoEl.setAttribute("crossorigin", "anonymous");
+        videoEl.setAttribute("playsinline", "true");
+        videoEl.setAttribute("webkit-playsinline", "true");
+        videoEl.muted = mutedByUser; // playWithSoundIfAllowed decides the rest once it plays
+        videoEl.addEventListener("loadeddata", () => mark("videoReady"));
+        assets.appendChild(videoEl);
+        currentVideoEl = videoEl;
+
+        const videoPlane = document.createElement("a-video");
+        videoPlane.setAttribute("src", "#" + videoId);
+        videoPlane.setAttribute("width", info.width);
+        videoPlane.setAttribute("height", info.height);
+        videoPlane.setAttribute("position", "0 0 0");
+        videoPlane.setAttribute("rotation", "0 0 0");
+        targetEntity.appendChild(videoPlane);
+
+        targetEntity.addEventListener("targetFound", () => {
+          clearTimeout(lostTimer);
+          mark("targetFound");
+          setStatus("");
+          videoEl.currentTime = 0;
+          playWithSoundIfAllowed(videoEl);
+        });
+        targetEntity.addEventListener("targetLost", () => {
+          videoEl.pause();
+          setStatus("...");
+          scheduleReset();
+        });
+      }
+
+      scene.appendChild(assets);
+      scene.appendChild(camera);
+      scene.appendChild(targetEntity);
+      arContainer.appendChild(scene);
+    }
+
+    function scheduleReset() {
+      clearTimeout(lostTimer);
+      lostTimer = setTimeout(async () => {
+        // same trick in reverse: hold the AR camera's last frame while we tear the scene down.
+        // The camera itself never stopped (MindAR only ever got a clone), so coming back to
+        // search is just reattaching the preview rather than reopening the camera.
+        freezeCurrentFrame(findArVideo());
+        arContainer.innerHTML = "";
+        currentVideoEl = null;
+        setStatus("در حال جستجو...");
+        try {
+          await startRawCamera(); // no-op fast path while the shared stream is still alive
+          reattachPreview();
+          await waitForPreviewFrame(2000);
+        } finally {
+          releaseFreeze();
+        }
+        beginSearchLoop();
+      }, LOST_TIMEOUT_MS);
+    }
+
+    tapStart.addEventListener("click", () => {
+      previewVideo.play().then(() => {
+        tapStart.style.display = "none";
+      }).catch((err) => {
+        setStatus("خطای دوربین: " + (err && err.message ? err.message : err));
+      });
+    });
+
+    // Records exactly what's on screen (camera + AR content composited together) by capturing
+    // the A-Frame scene's own <canvas>, plus the content video's audio tapped in via Web Audio.
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordTimerInterval = null;
+    let recordStartedAt = 0;
+    let lastRecordingBlob = null;
+    let lastRecordingDurationMs = 0;
+
+    // Clips longer than this keep whatever container the phone produced. Remuxing is cheap for a
+    // short clip but scales with length, and a long one isn't worth occupying a core on a server
+    // that's also running the matcher pool.
+    const MAX_TRANSCODE_SECONDS = 13;
+
+    // Every explicit codec list here MUST name an audio codec too. MediaRecorder takes the codecs
+    // string literally: ask for "codecs=vp9" and it encodes vp9 video and silently throws the
+    // audio track away, however correctly that track was wired up. That's exactly what made the
+    // first version of this record silent video.
+    // WebM comes first so each platform gets the container its MediaRecorder actually muxes
+    // reliably: Android Chrome takes WebM, while iOS Safari doesn't support WebM at all and falls
+    // straight through to MP4, its native format. Putting MP4 first looked like it worked on
+    // Android — isTypeSupported() returns true — but produced files that wouldn't play back.
+    function pickRecordingMimeType() {
+      const candidates = [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+        "video/mp4",
+      ];
+      return candidates.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    }
+
+    // HTMLMediaElement.captureStream() (the obvious way to grab a video element's audio) has
+    // patchy support on iOS Safari. Tapping the element through the Web Audio API instead — via
+    // createMediaElementSource() into a MediaStreamAudioDestinationNode — works everywhere Web
+    // Audio does, which is a much safer bet on a phone we don't control. createMediaElementSource
+    // can only be called once per element, so the node is cached on the element itself; a new
+    // element (new target found) just gets its own new source into the same shared destination.
+    let audioCtx = null;
+    let audioDestination = null;
+
+    // Browsers refuse to autoplay a video that carries an audio track unless it's muted or the
+    // user has interacted with the page — and the refusal kills the whole play() call, so the
+    // video doesn't appear at all, not just its sound. Detection happens automatically here, with
+    // no tap involved, so: try with sound, and if that's refused fall back to muted playback so
+    // the visuals still work, then unmute the moment the user touches the screen.
+    let audioUnlocked = false;
+    let soundOn = false;
+    let mutedByUser = false; // an explicit tap on the mute button outranks the autoplay attempt
+
+    function updateSoundBtn() {
+      soundBtn.textContent = soundOn ? "🔊" : "🔇";
+      soundBtn.classList.toggle("on", soundOn);
+    }
+
+    async function playWithSoundIfAllowed(videoEl) {
+      videoEl.muted = mutedByUser;
+      try {
+        await videoEl.play();
+        if (!mutedByUser) {
+          audioUnlocked = true;
+          soundOn = true;
+        }
+        updateSoundBtn();
+        return;
+      } catch (err) {
+        // blocked because the page hasn't been interacted with yet — play silently so the visuals
+        // still work, and let the sound button turn audio on when the user asks for it
+        videoEl.muted = true;
+        soundOn = false;
+        updateSoundBtn();
+        try {
+          await videoEl.play();
+        } catch (err2) {
+          console.warn("video playback failed even muted:", err2);
+        }
+      }
+    }
+
+    function unlockAudio() {
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      if (audioUnlocked || mutedByUser) return;
+      audioUnlocked = true;
+      soundOn = true;
+      updateSoundBtn();
+      if (currentVideoEl) {
+        currentVideoEl.muted = false;
+        currentVideoEl.play().catch(() => {});
+      }
+    }
+
+    soundBtn.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also fire the document-level unlock below
+      soundOn = !soundOn;
+      mutedByUser = !soundOn;
+      if (soundOn) {
+        audioUnlocked = true;
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      }
+      if (currentVideoEl) {
+        currentVideoEl.muted = !soundOn;
+        if (soundOn) currentVideoEl.play().catch(() => {});
+      }
+      updateSoundBtn();
+    });
+
+    document.addEventListener("touchstart", unlockAudio, { passive: true });
+    document.addEventListener("click", unlockAudio);
+    updateSoundBtn();
+
+    let micStream = null;
+    let micMixed = false;
+
+    // Mixes the room's own sound into the recording. Deliberately NOT connected to
+    // audioCtx.destination — routing the mic to the speakers would loop straight back into the
+    // mic. echoCancellation is on so the content video coming out of the speaker doesn't get
+    // captured a second time and end up doubled in the recording.
+    async function mixInMicrophone() {
+      if (micMixed) return true;
+      try {
+        micStream = await nativeGetUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+        });
+        audioCtx.createMediaStreamSource(micStream).connect(audioDestination);
+        micMixed = true;
+        return true;
+      } catch (err) {
+        console.warn("microphone unavailable, recording without ambient sound:", err);
+        return false;
+      }
+    }
+
+    async function getRecordingAudioTrack(videoEl) {
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          audioDestination = audioCtx.createMediaStreamDestination();
+        }
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+
+        if (videoEl && !videoEl.__recordAudioSource) {
+          const source = audioCtx.createMediaElementSource(videoEl);
+          source.connect(audioCtx.destination); // keep it audible for normal playback too
+          source.connect(audioDestination); // ...and feed the recording
+          videoEl.__recordAudioSource = source;
+        }
+
+        const gotMic = await mixInMicrophone();
+        const track = audioDestination.stream.getAudioTracks()[0] || null;
+        console.log("[record audio]", "ctxState:", audioCtx.state, "mic:", gotMic);
+        return track;
+      } catch (err) {
+        console.warn("recording audio tap failed:", err);
+        return null;
+      }
+    }
+
+    // canvas.captureStream() only ever captures that canvas's own pixels. MindAR's camera video
+    // isn't drawn into the WebGL canvas at all — it's a separate <video> element sitting behind
+    // it in the DOM, and the browser composites the two visually on screen. That composite only
+    // happens on screen, not inside either element, so recording the a-scene canvas alone gave
+    // just the video-plane content over a blank background. Instead we redraw both layers onto
+    // an offscreen canvas every frame ourselves, and record *that*.
+    let recordRafId = null;
+
+    function drawCoverFit(ctx, source, sw, sh, dw, dh) {
+      const scale = Math.max(dw / sw, dh / sh);
+      const w = sw * scale, h = sh * scale;
+      ctx.drawImage(source, (dw - w) / 2, (dh - h) / 2, w, h);
+    }
+
+    async function startRecording() {
+      const arCanvas = document.querySelector("a-scene canvas");
+      const arVideo = findArVideo();
+      if (!arCanvas || !arCanvas.captureStream || !arVideo) {
+        setStatus("چیزی برای ضبط نیست — اول یه اثر رو نشون بده");
+        setTimeout(() => setStatus(""), 1500);
+        return;
+      }
+
+      const recordCanvas = document.createElement("canvas");
+      recordCanvas.width = arCanvas.width;
+      recordCanvas.height = arCanvas.height;
+      const rctx = recordCanvas.getContext("2d");
+
+      const drawFrame = () => {
+        drawCoverFit(rctx, arVideo, arVideo.videoWidth, arVideo.videoHeight, recordCanvas.width, recordCanvas.height);
+        rctx.drawImage(arCanvas, 0, 0, recordCanvas.width, recordCanvas.height);
+        recordRafId = requestAnimationFrame(drawFrame);
+      };
+      drawFrame();
+
+      const mimeType = pickRecordingMimeType();
+      const stream = recordCanvas.captureStream(30);
+      const audioTrack = await getRecordingAudioTrack(currentVideoEl);
+      if (audioTrack) {
+        stream.addTrack(audioTrack);
+      } else {
+        setStatus("⚠ بدون صدا ضبط شد");
+        setTimeout(() => setStatus(""), 1500);
+      }
+      recordedChunks = [];
+      try {
+        mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      } catch (err) {
+        setStatus("ضبط روی این گوشی پشتیبانی نمی‌شه");
+        setTimeout(() => setStatus(""), 1500);
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || "video/webm" });
+        const url = URL.createObjectURL(blob);
+        lastRecordingBlob = blob;
+        lastRecordingDurationMs = Date.now() - recordStartedAt;
+        recordPreviewVideo.src = url;
+        recordDownload.href = url;
+        recordDownload.download = "ar-clip." + (blob.type.includes("mp4") ? "mp4" : "webm");
+        recordDownload.textContent = "دانلود ویدیو";
+        recordInfo.textContent =
+          `${mediaRecorder.mimeType || "?"} | audio: ${audioTrack ? "yes" : "NO"}` +
+          ` | mic: ${micMixed ? "yes" : "NO"} | ${Math.round(blob.size / 1024)}KB` +
+          ` | ${(lastRecordingDurationMs / 1000).toFixed(1)}s`;
+        recordPreview.style.display = "flex";
+      };
+
+      mediaRecorder.start();
+      recordStartedAt = Date.now();
+      recordBtn.classList.add("recording");
+      recordTimer.style.display = "block";
+      recordTimerInterval = setInterval(() => {
+        const s = Math.floor((Date.now() - recordStartedAt) / 1000);
+        recordTimer.textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+      }, 250);
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+      if (recordRafId) cancelAnimationFrame(recordRafId);
+      recordRafId = null;
+      clearInterval(recordTimerInterval);
+      recordBtn.classList.remove("recording");
+      recordTimer.style.display = "none";
+    }
+
+    recordBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    function triggerDownload(url, filename) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    // Android can only record WebM, which iOS and most social apps refuse. Hand short clips to
+    // the server to be remuxed as MP4 at download time — only when the user actually asks for the
+    // file, so clips that are just watched and dismissed never cost anything.
+    recordDownload.addEventListener("click", async (e) => {
+      if (!lastRecordingBlob) return;
+
+      const alreadyMp4 = lastRecordingBlob.type.includes("mp4");
+      const tooLong = lastRecordingDurationMs > MAX_TRANSCODE_SECONDS * 1000;
+      if (alreadyMp4 || tooLong) return; // let the plain link download what we already have
+
+      e.preventDefault();
+      const originalLabel = recordDownload.textContent;
+      recordDownload.textContent = "در حال تبدیل به MP4...";
+      recordDownload.style.pointerEvents = "none";
+
+      try {
+        const res = await fetch("/api/transcode", { method: "POST", body: lastRecordingBlob });
+        if (!res.ok) throw new Error("transcode failed: " + res.status);
+        const mp4 = await res.blob();
+        const mp4Url = URL.createObjectURL(mp4);
+        recordDownload.href = mp4Url;
+        recordDownload.download = "ar-clip.mp4";
+        triggerDownload(mp4Url, "ar-clip.mp4");
+        recordInfo.textContent += " → mp4";
+      } catch (err) {
+        // busy or broken: still give them the clip they recorded rather than nothing
+        console.warn("MP4 conversion unavailable, downloading original:", err);
+        recordInfo.textContent += " → mp4 failed, original";
+        triggerDownload(recordDownload.href, recordDownload.download);
+      } finally {
+        recordDownload.textContent = originalLabel;
+        recordDownload.style.pointerEvents = "";
+      }
+    });
+
+    recordClose.addEventListener("click", () => {
+      recordPreview.style.display = "none";
+      recordPreviewVideo.pause();
+      if (recordPreviewVideo.src) URL.revokeObjectURL(recordPreviewVideo.src);
+      recordPreviewVideo.removeAttribute("src");
+    });
+
+    // MindAR's first Controller in a page has to compile its WebGL/WASM kernels once, which is
+    // the slow part of "found -> tracking". We only find that out after a match, i.e. at the
+    // worst possible moment. So do a silent, disposable warm-up run during search time instead —
+    // by the time something is found, the real Controller the AR scene creates reuses the same
+    // already-compiled kernels and starts near-instantly.
+    async function prewarmMindAR() {
+      try {
+        const res = await fetch("/api/list", { cache: "no-store" });
+        const state = await res.json();
+        const first = state.config && state.config.targets && state.config.targets[0];
+        if (!first) return;
+
+        const warmController = new window.MINDAR.IMAGE.Controller({
+          inputWidth: DETECT_W,
+          inputHeight: DETECT_H,
+          maxTrack: 1,
+        });
+        await warmController.addImageTargets(`targets/single/${first.name}.mind`);
+
+        const blank = document.createElement("canvas");
+        blank.width = DETECT_W;
+        blank.height = DETECT_H;
+        warmController.dummyRun(blank);
+        warmController.dispose();
+      } catch (err) {
+        console.warn("MindAR pre-warm skipped:", err);
+      }
+    }
+
+    probeWebCodecs();
+
+    try {
+      await startRawCamera();
+      connectWs();
+      prewarmMindAR();
+    } catch (err) {
+      setStatus("خطای دوربین: " + (err && err.message ? err.message : err));
+      console.error(err);
+    }
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>پنل مدیریت AR</title>
+<!-- Local copy, same as scan.html: the panel must work on a machine with no internet. -->
+<script src="vendor/aframe.min.js"></script>
+<style>
+  body { font-family: Tahoma, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; background: #0f1115; color: #eee; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 16px; margin-top: 32px; border-bottom: 1px solid #333; padding-bottom: 6px; }
+  .card { background: #1a1d24; border: 1px solid #2a2e37; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #aaa; }
+  input[type=text], input[type=number], input[type=file] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px; border: 1px solid #333; background: #0f1115; color: #eee; }
+  input:disabled { opacity: 0.5; }
+  button { margin-top: 14px; background: #4f7cff; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #333844; }
+  button.small { padding: 5px 10px; font-size: 12px; margin: 0; }
+  button.danger { background: #7a2e2e; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+  .status.ok { color: #6bd06b; }
+  .status.err { color: #ff6b6b; }
+  .status.busy { color: #ffcf6b; }
+  .list-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2a2e37; }
+  .list-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid #333; }
+  .list-item .meta { font-size: 12px; color: #aaa; }
+  .list-item .name { font-size: 14px; }
+  .list-item .actions { display: flex; gap: 6px; }
+  a.viewer-link { color: #6bb8ff; }
+  .idx-badge { background: #2a2e37; padding: 2px 8px; border-radius: 10px; font-size: 11px; color: #aaa; }
+  .type-badge { background: #33405e; padding: 2px 8px; border-radius: 10px; font-size: 11px; color: #bcd; }
+  .rotate-badge { background: #3f2e5e; padding: 2px 8px; border-radius: 10px; font-size: 11px; color: #d8c8ff; }
+  .type-toggle { display: flex; gap: 16px; margin: 8px 0; }
+  .radio-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #ddd; margin: 0; }
+  .radio-opt input { width: auto; }
+  .check-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #ddd; margin: 10px 0 4px; }
+  .check-opt input { width: auto; }
+  .hint { font-size: 11px; color: #777; margin-top: -2px; }
+  .btn-row { display: flex; gap: 10px; }
+
+  /* Fullscreen 3D placement editor */
+  #editor3d {
+    position: fixed; inset: 0; z-index: 2000; background: #0b0d11;
+    display: none; flex-direction: column;
+  }
+  #editor3d.open { display: flex; }
+  #editor3dStage { flex: 1; position: relative; overflow: hidden; touch-action: none; cursor: grab; }
+  #editor3dStage.dragging { cursor: grabbing; }
+  #editor3dStage a-scene { position: absolute !important; inset: 0 !important; }
+  #editor3dTop {
+    display: flex; align-items: center; gap: 10px; justify-content: space-between;
+    padding: 10px 14px; background: #151922; border-bottom: 1px solid #2a2e37;
+  }
+  #editor3dTop .title { font-size: 14px; }
+  #editor3dHelp {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.6); color: #ddd; font-size: 12px;
+    padding: 6px 14px; border-radius: 14px; pointer-events: none; z-index: 5;
+  }
+  #editor3dBottom {
+    background: #151922; border-top: 1px solid #2a2e37; padding: 10px 14px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px;
+    max-height: 34vh; overflow-y: auto;
+  }
+  .ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl span.lbl { font-size: 12px; color: #aaa; width: 62px; flex: none; }
+  .ctl input[type=range] { flex: 1; width: auto; padding: 0; }
+  .ctl input[type=number] { width: 76px; flex: none; padding: 4px 6px; font-size: 12px; }
+  #editor3dReadout { font-family: monospace; font-size: 11px; color: #8c8; direction: ltr; }
+</style>
+</head>
+<body>
+  <h1>پنل مدیریت AR</h1>
+  <p style="color:#999; font-size:13px;">یه عکس بدید و انتخاب کنید ویدیو روش پخش بشه یا یه مدل سه‌بعدی روش بیفته — خودش عکس رو کامپایل و ذخیره می‌کنه و ویوور رو آپدیت می‌کنه.
+    <br/>ویوور AR: <a class="viewer-link" href="index.html" target="_blank">index.html</a></p>
+
+  <div class="card">
+    <h2 id="formTitle" style="margin-top:0;border:none;">افزودن هدف جدید</h2>
+
+    <label>اسم (فقط حروف/عدد انگلیسی)</label>
+    <input type="text" id="nameInput" placeholder="مثلا: poster1" />
+    <div id="nameHint" class="hint"></div>
+
+    <label id="imageLabel">عکسی که باید تشخیص داده بشه</label>
+    <input type="file" id="imageInput" accept="image/png, image/jpeg" />
+
+    <label>نوع محتوایی که روی عکس نشون داده می‌شه</label>
+    <div class="type-toggle">
+      <label class="radio-opt"><input type="radio" name="contentType" value="video" checked /> ویدیو</label>
+      <label class="radio-opt"><input type="radio" name="contentType" value="model" /> مدل سه‌بعدی (.glb / .gltf)</label>
+    </div>
+
+    <div id="videoField">
+      <label id="videoLabel">ویدیویی که روی عکس پخش بشه</label>
+      <input type="file" id="videoInput" accept="video/mp4, video/webm, video/quicktime" />
+    </div>
+
+    <div id="modelField" style="display:none;">
+      <label id="modelLabel">فایل مدل سه‌بعدی (glb یا gltf)</label>
+      <input type="file" id="modelInput" accept=".glb,.gltf" />
+      <div class="hint">فایل gltf باید embedded باشه (تکسچر و هندسه داخل خودش) — نه با فایل bin و تکسچر جدا</div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button type="button" id="open3dBtn">🧊 تنظیم روی پوستر (سه‌بعدی)</button>
+      </div>
+      <div class="hint">مدل رو با کشیدن جابه‌جا کن و با اسکرول/پینچ بزرگ‌کوچیک کن تا درست روی پوستر بشینه</div>
+
+      <label>مقیاس (اگه مدل خیلی بزرگ/کوچیک افتاد، عوضش کنید)</label>
+      <input type="text" id="scaleInput" value="0.1" />
+
+      <label>موقعیت (X / Y / Z)</label>
+      <div class="btn-row">
+        <input type="number" id="posXInput" value="0" step="0.05" />
+        <input type="number" id="posYInput" value="0" step="0.05" />
+        <input type="number" id="posZInput" value="0" step="0.05" />
+      </div>
+
+      <label>چرخش (X / Y / Z — درجه)</label>
+      <div class="btn-row">
+        <input type="number" id="rotXInput" value="0" step="5" />
+        <input type="number" id="rotYInput" value="0" step="5" />
+        <input type="number" id="rotZInput" value="0" step="5" />
+      </div>
+
+      <label class="check-opt"><input type="checkbox" id="rotateInput" /> وقتی تشخیص داده شد، مدل بچرخه</label>
+      <div id="rotateSpeedWrap" style="display:none;">
+        <label>سرعت چرخش (درجه بر ثانیه — عدد بزرگ‌تر = چرخش سریع‌تر)</label>
+        <input type="number" id="rotateSpeedInput" value="30" min="1" max="360" />
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="submitBtn">ذخیره</button>
+      <button id="cancelBtn" class="secondary" style="display:none;">لغو ویرایش</button>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <h2>انتشار</h2>
+  <div class="card">
+    <p style="color:#999; font-size:13px; margin-top:0;">
+      هرچند تا پوستر که خواستی اضافه کن، بعد یک بار «انتشار» بزن. کامپایل فایل اصلی کل دیتاست رو
+      لازم داره، برای همین یک بار برای همه‌شون خیلی سریع‌تر از هر بار برای یکیه.
+    </p>
+    <div id="pending" style="font-size:13px; margin-bottom:10px;"></div>
+    <div class="btn-row">
+      <button id="publishBtn">انتشار</button>
+      <button id="publishAllBtn" class="secondary">بازسازی کامل همه</button>
+    </div>
+    <div id="publishStatus" class="status"></div>
+  </div>
+
+  <h2>هدف‌های فعلی</h2>
+  <div id="list" class="card"></div>
+
+  <div id="editor3d">
+    <div id="editor3dTop">
+      <span class="title">تنظیم مدل روی پوستر</span>
+      <div class="btn-row">
+        <button type="button" id="editor3dFitBtn" class="secondary">تنظیم خودکار مقیاس</button>
+        <button type="button" id="editor3dResetBtn" class="secondary">صفر کردن موقعیت</button>
+        <button type="button" id="editor3dApplyBtn">اعمال و بستن</button>
+        <button type="button" id="editor3dCancelBtn" class="danger">لغو</button>
+      </div>
+    </div>
+    <div id="editor3dStage">
+      <div id="editor3dHelp">کشیدن = جابه‌جایی • اسکرول یا پینچ = بزرگ‌نمایی</div>
+    </div>
+    <div id="editor3dBottom">
+      <div class="ctl">
+        <span class="lbl">مقیاس</span>
+        <input type="range" id="e3dScaleRange" min="-4" max="4" step="0.01" />
+        <input type="number" id="e3dScaleNum" step="0.01" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">موقعیت X</span>
+        <input type="range" id="e3dPosXRange" min="-5" max="5" step="0.01" />
+        <input type="number" id="e3dPosXNum" step="0.01" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">موقعیت Y</span>
+        <input type="range" id="e3dPosYRange" min="-5" max="5" step="0.01" />
+        <input type="number" id="e3dPosYNum" step="0.01" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">موقعیت Z</span>
+        <input type="range" id="e3dPosZRange" min="-5" max="5" step="0.01" />
+        <input type="number" id="e3dPosZNum" step="0.01" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">چرخش X</span>
+        <input type="range" id="e3dRotXRange" min="-360" max="360" step="1" />
+        <input type="number" id="e3dRotXNum" step="1" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">چرخش Y</span>
+        <input type="range" id="e3dRotYRange" min="-360" max="360" step="1" />
+        <input type="number" id="e3dRotYNum" step="1" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">چرخش Z</span>
+        <input type="range" id="e3dRotZRange" min="-360" max="360" step="1" />
+        <input type="number" id="e3dRotZNum" step="1" />
+      </div>
+      <div class="ctl">
+        <span class="lbl">زاویه دید</span>
+        <input type="range" id="e3dCamRange" min="0" max="75" step="1" value="0" />
+        <span class="hint" style="margin:0;">چرخش دوربین برای دیدن عمق</span>
+      </div>
+      <div id="editor3dReadout"></div>
+    </div>
+  </div>
+
+<script type="module">
+const statusEl = document.getElementById("status");
+const listEl = document.getElementById("list");
+const submitBtn = document.getElementById("submitBtn");
+const cancelBtn = document.getElementById("cancelBtn");
+const formTitle = document.getElementById("formTitle");
+const nameInput = document.getElementById("nameInput");
+const nameHint = document.getElementById("nameHint");
+const imageInput = document.getElementById("imageInput");
+const imageLabel = document.getElementById("imageLabel");
+const videoInput = document.getElementById("videoInput");
+const videoLabel = document.getElementById("videoLabel");
+const modelInput = document.getElementById("modelInput");
+const modelLabel = document.getElementById("modelLabel");
+const scaleInput = document.getElementById("scaleInput");
+const rotateInput = document.getElementById("rotateInput");
+const rotateSpeedWrap = document.getElementById("rotateSpeedWrap");
+const rotateSpeedInput = document.getElementById("rotateSpeedInput");
+const videoField = document.getElementById("videoField");
+const modelField = document.getElementById("modelField");
+const posInputs = ["posXInput", "posYInput", "posZInput"].map((id) => document.getElementById(id));
+const rotInputs = ["rotXInput", "rotYInput", "rotZInput"].map((id) => document.getElementById(id));
+const open3dBtn = document.getElementById("open3dBtn");
+const pendingEl = document.getElementById("pending");
+const publishBtn = document.getElementById("publishBtn");
+const publishAllBtn = document.getElementById("publishAllBtn");
+const publishStatusEl = document.getElementById("publishStatus");
+
+let editingIndex = null; // null = add mode, وگرنه targetIndex ای که در حال ویرایششیم
+
+function setStatus(text, cls) {
+  statusEl.textContent = text;
+  statusEl.className = "status " + (cls || "");
+}
+
+function sanitizeName(name) {
+  return (name || "").replace(/[^a-zA-Z0-9_-]/g, "");
+}
+
+function readVideoAspect(file) {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const w = video.videoWidth || 16;
+      const h = video.videoHeight || 9;
+      URL.revokeObjectURL(video.src);
+      resolve(h / w);
+    };
+    video.onerror = () => resolve(0.5625);
+    video.src = URL.createObjectURL(file);
+  });
+}
+
+async function uploadRaw(url, blobOrFile) {
+  // Force a Content-Type. Left to itself, fetch takes it from the File's own type, and the
+  // browser leaves that empty for extensions it doesn't recognise (.gltf is one) — with no
+  // Content-Type header the server's raw body parser skips the request entirely and the
+  // upload arrives with no body at all.
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: blobOrFile,
+  });
+  if (!res.ok) {
+    let detail = "";
+    try {
+      detail = " — " + ((await res.json()).error || "");
+    } catch {}
+    throw new Error("upload failed: " + url + " -> " + res.status + detail);
+  }
+  return res.json();
+}
+
+async function fetchState() {
+  const res = await fetch("/api/list", { cache: "no-store" });
+  return res.json();
+}
+
+function setContentType(type) {
+  document.querySelector(`input[name="contentType"][value="${type}"]`).checked = true;
+  videoField.style.display = type === "video" ? "" : "none";
+  modelField.style.display = type === "model" ? "" : "none";
+}
+
+document.querySelectorAll('input[name="contentType"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    setContentType(document.querySelector('input[name="contentType"]:checked').value);
+  });
+});
+
+rotateInput.addEventListener("change", () => {
+  rotateSpeedWrap.style.display = rotateInput.checked ? "" : "none";
+});
+
+function resetForm() {
+  editingIndex = null;
+  formTitle.textContent = "افزودن هدف جدید";
+  submitBtn.textContent = "ذخیره و آماده‌سازی";
+  cancelBtn.style.display = "none";
+  nameInput.value = "";
+  nameInput.disabled = false;
+  nameHint.textContent = "";
+  imageInput.value = "";
+  imageLabel.textContent = "عکسی که باید تشخیص داده بشه";
+  videoInput.value = "";
+  videoLabel.textContent = "ویدیویی که روی عکس پخش بشه";
+  modelInput.value = "";
+  modelLabel.textContent = "فایل مدل سه‌بعدی (فرمت glb)";
+  scaleInput.value = "0.1";
+  posInputs.forEach((el) => (el.value = "0"));
+  rotInputs.forEach((el) => (el.value = "0"));
+  rotateInput.checked = false;
+  rotateSpeedInput.value = "30";
+  rotateSpeedWrap.style.display = "none";
+  setContentType("video");
+}
+
+function startEdit(t) {
+  editingIndex = t.targetIndex;
+  formTitle.textContent = `ویرایش "${t.name}"`;
+  submitBtn.textContent = "ذخیره تغییرات";
+  cancelBtn.style.display = "";
+  nameInput.value = t.name;
+  nameInput.disabled = true; // تغییر اسم یعنی تغییر مسیر فایل‌ها، فعلاً پشتیبانی نمی‌شه
+  nameHint.textContent = "اسم بعد از ساخت قابل تغییر نیست";
+  imageInput.value = "";
+  imageLabel.textContent = "عکس جدید (خالی بذارید تا عکس فعلی حفظ بشه)";
+  videoInput.value = "";
+  videoLabel.textContent = "ویدیوی جدید (خالی بذارید تا ویدیوی فعلی حفظ بشه)";
+  modelInput.value = "";
+  modelLabel.textContent = "مدل جدید (خالی بذارید تا مدل فعلی حفظ بشه)";
+
+  const type = t.type || "video";
+  setContentType(type);
+
+  if (type === "model") {
+    scaleInput.value = t.scale != null ? t.scale : 0.1;
+    const pos = t.position || [0, 0, 0];
+    const rot = t.rotation || [0, 0, 0];
+    posInputs.forEach((el, i) => (el.value = pos[i] != null ? pos[i] : 0));
+    rotInputs.forEach((el, i) => (el.value = rot[i] != null ? rot[i] : 0));
+    rotateInput.checked = !!t.rotate;
+    rotateSpeedInput.value = t.rotateSpeed || 30;
+    rotateSpeedWrap.style.display = t.rotate ? "" : "none";
+  }
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+cancelBtn.addEventListener("click", resetForm);
+
+async function renderList() {
+  const state = await fetchState();
+  const cfg = state.config || { targets: [] };
+  window.__lastConfig = cfg;
+  listEl.innerHTML = "";
+  if (!cfg.targets || cfg.targets.length === 0) {
+    listEl.innerHTML = '<div style="color:#888;font-size:13px;">هنوز چیزی اضافه نشده</div>';
+    return;
+  }
+  cfg.targets
+    .slice()
+    .sort((a, b) => a.targetIndex - b.targetIndex)
+    .forEach((t) => {
+      const type = t.type || "video";
+      const secondLine = type === "model" ? t.model : t.video;
+      const typeLabel = type === "model" ? "مدل سه‌بعدی" : "ویدیو";
+      const row = document.createElement("div");
+      row.className = "list-item";
+      row.innerHTML = `
+        <img src="${t.image}?t=${Date.now()}" />
+        <div style="flex:1;">
+          <div class="name">${t.name}</div>
+          <div class="meta">${secondLine}</div>
+        </div>
+        <span class="type-badge">${typeLabel}</span>
+        ${type === "model" && t.rotate ? '<span class="rotate-badge">چرخش ' + (t.rotateSpeed || 30) + '°/s</span>' : ""}
+        <span class="idx-badge">index ${t.targetIndex}</span>
+        <div class="actions">
+          <button class="small secondary" data-edit="${t.targetIndex}">ویرایش</button>
+          <button class="small danger" data-delete="${t.name}">حذف</button>
+        </div>
+      `;
+      listEl.appendChild(row);
+    });
+
+  listEl.querySelectorAll("[data-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-edit"));
+      const target = cfg.targets.find((x) => x.targetIndex === idx);
+      if (target) startEdit(target);
+    });
+  });
+
+  listEl.querySelectorAll("[data-delete]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.getAttribute("data-delete");
+      if (!confirm(`"${name}" و فایل‌هاش برای همیشه پاک بشن؟`)) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/delete-target?name=${encodeURIComponent(name)}`, { method: "POST" });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || "حذف نشد");
+        setStatus(`"${name}" حذف شد — برای اعمال روی گوشی‌ها «انتشار» رو بزن.`, "ok");
+        await renderList();
+        await refreshPending();
+      } catch (err) {
+        btn.disabled = false;
+        setStatus("خطا در حذف: " + (err && err.message ? err.message : err), "err");
+      }
+    });
+  });
+}
+
+submitBtn.addEventListener("click", async () => {
+  const contentType = document.querySelector('input[name="contentType"]:checked').value;
+  const imageFile = imageInput.files[0];
+  const videoFile = videoInput.files[0];
+  const modelFile = modelInput.files[0];
+  const scaleValue = parseFloat(scaleInput.value) || 0.1;
+  const rotateOn = rotateInput.checked;
+  const rotateSpeed = parseFloat(rotateSpeedInput.value) || 30;
+  const isEdit = editingIndex !== null;
+  let name = sanitizeName(nameInput.value);
+
+  if (!isEdit && !imageFile) {
+    setStatus("لطفاً عکس رو انتخاب کنید", "err");
+    return;
+  }
+  if (contentType === "video" && !isEdit && !videoFile) {
+    setStatus("لطفاً ویدیو رو انتخاب کنید", "err");
+    return;
+  }
+  if (contentType === "model" && !isEdit && !modelFile) {
+    setStatus("لطفاً فایل مدل سه‌بعدی (.glb یا .gltf) رو انتخاب کنید", "err");
+    return;
+  }
+
+  submitBtn.disabled = true;
+  cancelBtn.disabled = true;
+  try {
+    setStatus("در حال آماده‌سازی...", "busy");
+
+    const state = await fetchState();
+    const cfg = state.config || { imageTargetSrc: "targets/targets.mind", targets: [] };
+    const existingTargets = (cfg.targets || []).slice().sort((a, b) => a.targetIndex - b.targetIndex);
+
+    let targetIndex, imageExt;
+    let existingTarget = null;
+
+    if (isEdit) {
+      existingTarget = existingTargets.find((t) => t.targetIndex === editingIndex);
+      if (!existingTarget) throw new Error("هدف مورد ویرایش پیدا نشد");
+      name = existingTarget.name;
+      targetIndex = existingTarget.targetIndex;
+      imageExt = imageFile ? (imageFile.name.split(".").pop() || "png").toLowerCase() : existingTarget.image.split(".").pop();
+    } else {
+      const existingNames = new Set(existingTargets.map((t) => t.name));
+      if (!name) name = sanitizeName(imageFile.name.replace(/\.[^.]+$/, "")) || "target";
+      let finalName = name;
+      let suffix = 2;
+      while (existingNames.has(finalName)) {
+        finalName = name + "-" + suffix;
+        suffix++;
+      }
+      name = finalName;
+      targetIndex = existingTargets.length;
+      imageExt = (imageFile.name.split(".").pop() || "png").toLowerCase();
+    }
+
+    if (imageFile) {
+      setStatus("در حال آپلود عکس...", "busy");
+      await uploadRaw(`/api/upload?type=image&name=${name}&ext=${imageExt}`, imageFile);
+    }
+
+    let newTarget;
+    if (contentType === "video") {
+      let videoPath = existingTarget && existingTarget.type !== "model" ? existingTarget.video : null;
+      let width = existingTarget && existingTarget.width != null ? existingTarget.width : 1;
+      let height = existingTarget && existingTarget.height != null ? existingTarget.height : 0.5625;
+      if (videoFile) {
+        const videoExt = (videoFile.name.split(".").pop() || "mp4").toLowerCase();
+        setStatus("در حال آپلود ویدیو...", "busy");
+        await uploadRaw(`/api/upload?type=video&name=${name}&ext=${videoExt}`, videoFile);
+        videoPath = `videos/${name}.${videoExt}`;
+        height = Number((await readVideoAspect(videoFile)).toFixed(4));
+      }
+      if (!videoPath) throw new Error("این هدف قبلاً ویدیو نداشته — برای تغییر نوع به ویدیو، یه فایل ویدیو انتخاب کنید");
+      newTarget = {
+        targetIndex,
+        name,
+        type: "video",
+        image: `targets/images/${name}.${imageExt}`,
+        video: videoPath,
+        width,
+        height,
+      };
+    } else {
+      let modelPath = existingTarget && existingTarget.type === "model" ? existingTarget.model : null;
+      if (modelFile) {
+        // .glb is self-contained by definition; a .gltf only is when its buffers and textures are
+        // embedded as data URIs. A .gltf that points at a separate .bin or texture files would
+        // upload fine here and then fail to render, since those companions never reach the server.
+        const modelExt = (modelFile.name.split(".").pop() || "glb").toLowerCase();
+        if (modelExt !== "glb" && modelExt !== "gltf") {
+          throw new Error("فقط فایل .glb یا .gltf پشتیبانی می‌شه");
+        }
+        setStatus("در حال آپلود مدل سه‌بعدی...", "busy");
+        await uploadRaw(`/api/upload?type=model&name=${name}&ext=${modelExt}`, modelFile);
+        modelPath = `models/${name}.${modelExt}`;
+      }
+      if (!modelPath) throw new Error("این هدف قبلاً مدل نداشته — برای تغییر نوع به مدل سه‌بعدی، یه فایل .glb یا .gltf انتخاب کنید");
+      newTarget = {
+        targetIndex,
+        name,
+        type: "model",
+        image: `targets/images/${name}.${imageExt}`,
+        model: modelPath,
+        scale: scaleValue,
+        position: posInputs.map((el) => parseFloat(el.value) || 0),
+        rotation: rotInputs.map((el) => parseFloat(el.value) || 0),
+        rotate: rotateOn,
+        rotateSpeed: rotateSpeed,
+      };
+    }
+
+    const newTargets = isEdit
+      ? existingTargets.map((t) => (t.targetIndex === targetIndex ? newTarget : t))
+      : [...existingTargets, newTarget];
+
+    const newConfig = {
+      imageTargetSrc: "targets/targets.mind",
+      targets: newTargets,
+    };
+
+    setStatus("در حال ذخیره تنظیمات...", "busy");
+    await uploadRaw("/api/config", new Blob([JSON.stringify(newConfig, null, 2)], { type: "application/json" }));
+
+    // Saving deliberately does NOT compile: rebuilding the combined catalogue takes minutes and
+    // needs the whole dataset either way, so it's far quicker to add several posters and publish
+    // them together. Until then the new target is saved but not yet live.
+    setStatus(`"${name}" ذخیره شد. برای فعال شدن، دکمه «انتشار» رو بزن.`, "ok");
+    resetForm();
+    await renderList();
+  } catch (err) {
+    console.error(err);
+    setStatus("خطا: " + (err && err.message ? err.message : err), "err");
+  } finally {
+    submitBtn.disabled = false;
+    cancelBtn.disabled = false;
+  }
+});
+
+/* ---------------- fullscreen 3D placement editor ----------------
+   Reproduces MindAR's anchor space exactly: the target image is one unit wide with height set by
+   its aspect ratio, and scale/position/rotation are relative to that. Getting those numbers right
+   by typing is guesswork — especially since a model authored in centimetres needs a scale 100x
+   different from one authored in metres — so this lets you drag it into place against the actual
+   poster and reads the numbers back out. */
+const e3d = {
+  root: document.getElementById("editor3d"),
+  stage: document.getElementById("editor3dStage"),
+  readout: document.getElementById("editor3dReadout"),
+  fitBtn: document.getElementById("editor3dFitBtn"),
+  resetBtn: document.getElementById("editor3dResetBtn"),
+  applyBtn: document.getElementById("editor3dApplyBtn"),
+  cancelBtn: document.getElementById("editor3dCancelBtn"),
+  scene: null,
+  modelEl: null,
+  camEl: null,
+  objectUrls: [],
+  state: null,
+};
+
+const e3dCtl = {
+  scale: [document.getElementById("e3dScaleRange"), document.getElementById("e3dScaleNum")],
+  posX: [document.getElementById("e3dPosXRange"), document.getElementById("e3dPosXNum")],
+  posY: [document.getElementById("e3dPosYRange"), document.getElementById("e3dPosYNum")],
+  posZ: [document.getElementById("e3dPosZRange"), document.getElementById("e3dPosZNum")],
+  rotX: [document.getElementById("e3dRotXRange"), document.getElementById("e3dRotXNum")],
+  rotY: [document.getElementById("e3dRotYRange"), document.getElementById("e3dRotYNum")],
+  rotZ: [document.getElementById("e3dRotZRange"), document.getElementById("e3dRotZNum")],
+  cam: document.getElementById("e3dCamRange"),
+};
+
+// Sliders need *some* range, but nothing here should be a hard limit — the numeric inputs are
+// unbounded, and dragging can push a value past whatever the slider currently spans. So the
+// slider grows to fit instead of silently clamping the real value.
+function e3dGrowRange(range, value) {
+  const min = parseFloat(range.min);
+  const max = parseFloat(range.max);
+  if (value < min) range.min = Math.floor(value * 2);
+  if (value > max) range.max = Math.ceil(value * 2);
+}
+
+function e3dCurrentTarget() {
+  if (editingIndex === null || !window.__lastConfig) return null;
+  return (window.__lastConfig.targets || []).find((t) => t.targetIndex === editingIndex) || null;
+}
+
+function e3dResolveAssets() {
+  const target = e3dCurrentTarget();
+  const imageFile = imageInput.files[0];
+  const modelFile = modelInput.files[0];
+
+  let posterUrl = null;
+  if (imageFile) {
+    posterUrl = URL.createObjectURL(imageFile);
+    e3d.objectUrls.push(posterUrl);
+  } else if (target && target.image) {
+    posterUrl = target.image + "?t=" + Date.now();
+  }
+
+  let modelUrl = null;
+  if (modelFile) {
+    modelUrl = URL.createObjectURL(modelFile);
+    e3d.objectUrls.push(modelUrl);
+  } else if (target && target.model) {
+    modelUrl = target.model + "?t=" + Date.now();
+  }
+
+  return { posterUrl, modelUrl };
+}
+
+function loadImageSize(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => reject(new Error("عکس پوستر بارگذاری نشد"));
+    img.src = src;
+  });
+}
+
+function e3dSyncControls() {
+  const s = e3d.state;
+  e3dGrowRange(e3dCtl.scale[0], Math.log10(Math.max(s.scale, 1e-6)));
+  e3dCtl.scale[0].value = Math.log10(Math.max(s.scale, 1e-6));
+  e3dCtl.scale[1].value = Number(s.scale.toFixed(5));
+
+  [["posX", 0], ["posY", 1], ["posZ", 2]].forEach(([key, i]) => {
+    e3dGrowRange(e3dCtl[key][0], s.pos[i]);
+    e3dCtl[key][0].value = s.pos[i];
+    e3dCtl[key][1].value = Number(s.pos[i].toFixed(3));
+  });
+
+  [["rotX", 0], ["rotY", 1], ["rotZ", 2]].forEach(([key, i]) => {
+    e3dGrowRange(e3dCtl[key][0], s.rot[i]);
+    e3dCtl[key][0].value = s.rot[i];
+    e3dCtl[key][1].value = Number(s.rot[i].toFixed(1));
+  });
+  e3d.readout.textContent =
+    `scale ${s.scale.toFixed(4)}  pos ${s.pos.map((v) => v.toFixed(3)).join(", ")}` +
+    `  rot ${s.rot.map((v) => v.toFixed(1)).join(", ")}`;
+}
+
+function e3dApplyToScene() {
+  if (!e3d.modelEl) return;
+  const s = e3d.state;
+  e3d.modelEl.setAttribute("scale", `${s.scale} ${s.scale} ${s.scale}`);
+  e3d.modelEl.setAttribute("position", s.pos.join(" "));
+  e3d.modelEl.setAttribute("rotation", s.rot.join(" "));
+  e3dSyncControls();
+}
+
+async function open3dEditor() {
+  const { posterUrl, modelUrl } = e3dResolveAssets();
+  if (!posterUrl) return setStatus("اول عکس پوستر رو انتخاب کن", "err");
+  if (!modelUrl) return setStatus("اول فایل مدل سه‌بعدی رو انتخاب کن", "err");
+
+  let aspect = 1;
+  try {
+    const size = await loadImageSize(posterUrl);
+    aspect = size.h / size.w;
+  } catch (err) {
+    return setStatus(err.message, "err");
+  }
+
+  e3d.state = {
+    scale: parseFloat(scaleInput.value) || 0.1,
+    pos: posInputs.map((el) => parseFloat(el.value) || 0),
+    rot: rotInputs.map((el) => parseFloat(el.value) || 0),
+    aspect,
+  };
+
+  // Distance that frames the poster with a little margin, for the default head-on view.
+  const fov = 45;
+  const dist = (Math.max(1, aspect) / 2 / Math.tan((fov / 2) * (Math.PI / 180))) * 1.6;
+  e3d.dist = dist;
+
+  const scene = document.createElement("a-scene");
+  scene.setAttribute("embedded", "");
+  scene.setAttribute("vr-mode-ui", "enabled: false");
+  scene.setAttribute("renderer", "colorManagement: true");
+  scene.setAttribute("background", "color: #12151c");
+
+  const assets = document.createElement("a-assets");
+  assets.setAttribute("timeout", "20000");
+  const posterImg = document.createElement("img");
+  posterImg.setAttribute("id", "e3dPoster");
+  posterImg.setAttribute("src", posterUrl);
+  assets.appendChild(posterImg);
+  scene.appendChild(assets);
+
+  const camEl = document.createElement("a-entity");
+  camEl.setAttribute("camera", `fov: ${fov}`);
+  camEl.setAttribute("position", `0 0 ${dist}`);
+  scene.appendChild(camEl);
+  e3d.camEl = camEl;
+
+  scene.insertAdjacentHTML(
+    "beforeend",
+    '<a-entity light="type: ambient; intensity: 0.9"></a-entity>' +
+      '<a-entity light="type: directional; intensity: 0.8" position="1 2 3"></a-entity>'
+  );
+
+  // the poster itself: one unit wide, exactly as MindAR anchors it
+  const poster = document.createElement("a-plane");
+  poster.setAttribute("src", "#e3dPoster");
+  poster.setAttribute("width", 1);
+  poster.setAttribute("height", aspect);
+  poster.setAttribute("position", "0 0 0");
+  scene.appendChild(poster);
+
+  const modelEl = document.createElement("a-entity");
+  modelEl.setAttribute("gltf-model", `url(${modelUrl})`);
+  modelEl.addEventListener("model-error", () => setStatus("مدل بارگذاری نشد — فایل معتبره؟", "err"));
+  scene.appendChild(modelEl);
+  e3d.modelEl = modelEl;
+
+  e3d.stage.appendChild(scene);
+  e3d.scene = scene;
+  e3d.root.classList.add("open");
+
+  e3dApplyToScene();
+  e3dBindGestures();
+}
+
+function close3dEditor() {
+  e3d.root.classList.remove("open");
+  if (e3d.scene) e3d.scene.remove();
+  e3d.scene = null;
+  e3d.modelEl = null;
+  e3d.camEl = null;
+  e3d.objectUrls.forEach((u) => URL.revokeObjectURL(u));
+  e3d.objectUrls = [];
+}
+
+/* Drag maps screen movement onto the poster plane by raycasting, rather than assuming a fixed
+   pixels-to-units ratio — so it stays accurate after the view is tilted. */
+function e3dBindGestures() {
+  const stage = e3d.stage;
+  const THREE = window.AFRAME.THREE;
+  const raycaster = new THREE.Raycaster();
+  let dragging = false;
+  let startPoint = null;
+  let startPos = null;
+  let pinchStart = null;
+  let pinchStartScale = null;
+
+  function planeHit(clientX, clientY) {
+    const rect = stage.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const cam = e3d.camEl && e3d.camEl.getObject3D("camera");
+    if (!cam) return null;
+    raycaster.setFromCamera(ndc, cam);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -e3d.state.pos[2]);
+    const hit = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(plane, hit) ? hit : null;
+  }
+
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" && e.isPrimary === false) return;
+    const hit = planeHit(e.clientX, e.clientY);
+    if (!hit) return;
+    dragging = true;
+    startPoint = hit;
+    startPos = e3d.state.pos.slice();
+    stage.classList.add("dragging");
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const hit = planeHit(e.clientX, e.clientY);
+    if (!hit) return;
+    e3d.state.pos[0] = startPos[0] + (hit.x - startPoint.x);
+    e3d.state.pos[1] = startPos[1] + (hit.y - startPoint.y);
+    e3dApplyToScene();
+  });
+
+  ["pointerup", "pointercancel", "pointerleave"].forEach((evt) =>
+    stage.addEventListener(evt, () => {
+      dragging = false;
+      stage.classList.remove("dragging");
+    })
+  );
+
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.08 : 1 / 1.08;
+      e3d.state.scale = Math.max(1e-6, e3d.state.scale * factor);
+      e3dApplyToScene();
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) {
+      dragging = false;
+      pinchStart = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      pinchStartScale = e3d.state.scale;
+    }
+  });
+
+  stage.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches.length === 2 && pinchStart) {
+        e.preventDefault();
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        e3d.state.scale = Math.max(1e-6, pinchStartScale * (d / pinchStart));
+        e3dApplyToScene();
+      }
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener("touchend", (e) => {
+    if (e.touches.length < 2) pinchStart = null;
+  });
+}
+
+// Sizes the model against the poster using its own bounding box, so a model authored in any unit
+// lands somewhere sensible instead of being invisibly small or absurdly large.
+function e3dAutoFit() {
+  const THREE = window.AFRAME.THREE;
+  const obj = e3d.modelEl && e3d.modelEl.getObject3D("mesh");
+  if (!obj) return setStatus("مدل هنوز کامل بارگذاری نشده", "err");
+
+  const prevScale = e3d.modelEl.getAttribute("scale");
+  e3d.modelEl.object3D.scale.set(1, 1, 1);
+  e3d.modelEl.object3D.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  e3d.modelEl.object3D.scale.set(prevScale.x, prevScale.y, prevScale.z);
+
+  const size = box.getSize(new THREE.Vector3());
+  const largest = Math.max(size.x, size.y, size.z);
+  if (!isFinite(largest) || largest <= 0) return setStatus("اندازه مدل قابل محاسبه نبود", "err");
+
+  e3d.state.scale = (0.8 * Math.min(1, e3d.state.aspect)) / largest;
+  e3d.state.pos = [0, 0, 0];
+  e3dApplyToScene();
+}
+
+Object.entries(e3dCtl).forEach(([key, ctl]) => {
+  if (key === "cam") {
+    ctl.addEventListener("input", () => {
+      const deg = parseFloat(ctl.value) || 0;
+      const rad = deg * (Math.PI / 180);
+      const d = e3d.dist || 2;
+      e3d.camEl.setAttribute("position", `0 ${Math.sin(rad) * d} ${Math.cos(rad) * d}`);
+      e3d.camEl.setAttribute("rotation", `${-deg} 0 0`);
+    });
+    return;
+  }
+  const [range, num] = ctl;
+  const posAxis = { posX: 0, posY: 1, posZ: 2 };
+  const rotAxis = { rotX: 0, rotY: 1, rotZ: 2 };
+  const push = (raw) => {
+    const v = parseFloat(raw);
+    if (!isFinite(v)) return;
+    // scale still can't be zero or negative (that would collapse or mirror the model), but it's
+    // otherwise unbounded; position and rotation take any value at all.
+    if (key === "scale") e3d.state.scale = Math.max(1e-6, v);
+    else if (key in posAxis) e3d.state.pos[posAxis[key]] = v;
+    else e3d.state.rot[rotAxis[key]] = v;
+    e3dApplyToScene();
+  };
+  range.addEventListener("input", () => push(key === "scale" ? Math.pow(10, range.value) : range.value));
+  num.addEventListener("input", () => push(num.value));
+});
+
+open3dBtn.addEventListener("click", () => {
+  open3dEditor().catch((err) => setStatus("خطا: " + (err && err.message ? err.message : err), "err"));
+});
+e3d.fitBtn.addEventListener("click", e3dAutoFit);
+e3d.resetBtn.addEventListener("click", () => {
+  e3d.state.pos = [0, 0, 0];
+  e3d.state.rot = [0, 0, 0];
+  e3dApplyToScene();
+});
+e3d.applyBtn.addEventListener("click", () => {
+  const s = e3d.state;
+  scaleInput.value = Number(s.scale.toFixed(5));
+  posInputs.forEach((el, i) => (el.value = Number(s.pos[i].toFixed(4))));
+  rotInputs.forEach((el, i) => (el.value = Number(s.rot[i].toFixed(2))));
+  close3dEditor();
+  setStatus("مقادیر سه‌بعدی اعمال شد — یادت باشه «ذخیره» رو بزنی", "ok");
+});
+e3d.cancelBtn.addEventListener("click", close3dEditor);
+
+function setPublishStatus(text, cls) {
+  publishStatusEl.textContent = text;
+  publishStatusEl.className = "status " + (cls || "");
+}
+
+// A target with no per-target .mind yet is one the phones can't display, so its absence doubles
+// as the "saved but not published" marker.
+async function refreshPending() {
+  try {
+    const res = await fetch("/api/pending-state", { cache: "no-store" });
+    const state = await res.json();
+    const notes = [];
+
+    if (state.missingSingles.length > 0) {
+      notes.push(
+        `<span style="color:#ffcf6b;">${state.missingSingles.length} مورد جدید:</span> ` +
+          state.missingSingles.join("، ")
+      );
+    }
+    // A deletion leaves every per-target file intact, so it only shows up by comparing the config
+    // against what the last publish actually compiled.
+    if (state.staleCatalogue && state.missingSingles.length === 0) {
+      notes.push('<span style="color:#ffcf6b;">تغییراتی هست که هنوز منتشر نشده</span>');
+    }
+
+    pendingEl.innerHTML = notes.length
+      ? notes.join("<br/>")
+      : `<span style="color:#6bd06b;">همه‌چیز منتشر شده (${state.total} هدف)</span>`;
+
+    return state.missingSingles.length + (state.staleCatalogue ? 1 : 0);
+  } catch {
+    pendingEl.textContent = "";
+    return 0;
+  }
+}
+
+async function pollPublish() {
+  const res = await fetch("/api/publish-status", { cache: "no-store" });
+  const job = await res.json();
+
+  if (job.status === "running") {
+    const progress = job.total > 0 ? ` (${job.done}/${job.total})` : "";
+    setPublishStatus(`${job.step}${progress}...`, "busy");
+    setTimeout(pollPublish, 1000);
+    return;
+  }
+
+  publishBtn.disabled = false;
+  publishAllBtn.disabled = false;
+
+  if (job.status === "error") {
+    setPublishStatus("خطا در انتشار: " + job.error, "err");
+  } else if (job.status === "done") {
+    const secs = Math.round((job.finishedAt - job.startedAt) / 1000);
+    setPublishStatus(
+      `انتشار تموم شد در ${secs} ثانیه — ${job.singlesBuilt} فایل تکی ساخته شد. حالا روی گوشی‌ها فعاله.`,
+      "ok"
+    );
+    await refreshPending();
+  }
+}
+
+async function startPublish(all) {
+  publishBtn.disabled = true;
+  publishAllBtn.disabled = true;
+  setPublishStatus("در حال شروع...", "busy");
+  try {
+    const res = await fetch("/api/publish" + (all ? "?all=1" : ""), { method: "POST" });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || "شروع انتشار ممکن نشد");
+    pollPublish();
+  } catch (err) {
+    publishBtn.disabled = false;
+    publishAllBtn.disabled = false;
+    setPublishStatus("خطا: " + (err && err.message ? err.message : err), "err");
+  }
+}
+
+publishBtn.addEventListener("click", () => startPublish(false));
+publishAllBtn.addEventListener("click", () => {
+  if (confirm("همه فایل‌های تکی از نو ساخته می‌شن و خیلی طول می‌کشه. مطمئنی؟")) startPublish(true);
+});
+
+renderList();
+refreshPending();
+// pick up a publish that's still running from a previous page load
+fetch("/api/publish-status", { cache: "no-store" })
+  .then((r) => r.json())
+  .then((job) => {
+    if (job.status === "running") {
+      publishBtn.disabled = true;
+      publishAllBtn.disabled = true;
+      pollPublish();
+    }
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+{
+  "imageTargetSrc": "targets/targets.mind",
+  "targets": [
+    {
+      "targetIndex": 0,
+      "name": "poster-01t",
+      "type": "model",
+      "image": "targets/images/poster-01t.jpg",
+      "model": "models/poster-01t.gltf",
+      "scale": 0.00245,
+      "position": [
+        0.03,
+        -0.85,
+        1.25
+      ],
+      "rotation": [
+        1,
+        0,
+        0
+      ],
+      "rotate": false,
+      "rotateSpeed": 30
+    },
+    {
+      "targetIndex": 1,
+      "name": "poster404-d",
+      "type": "video",
+      "image": "targets/images/poster404-d.jpg",
+      "video": "videos/poster404-d.mp4",
+      "width": 1,
+      "height": 1.7789
+    },
+    {
+      "targetIndex": 2,
+      "name": "jeld-ar",
+      "type": "video",
+      "image": "targets/images/jeld-ar.jpg",
+      "video": "videos/jeld-ar.mp4",
+      "width": 1,
+      "height": 1.7778
+    },
+    {
+      "targetIndex": 3,
+      "name": "IMG_8554",
+      "type": "video",
+      "image": "targets/images/IMG_8554.jpg",
+      "video": "videos/IMG_8554.mp4",
+      "width": 1,
+      "height": 1.2546
+    },
+    {
+      "targetIndex": 4,
+      "name": "Nowruz-1404-1920_1080",
+      "type": "video",
+      "image": "targets/images/Nowruz-1404-1920_1080.jpg",
+      "video": "videos/Nowruz-1404-1920_1080.mp4",
+      "width": 1,
+      "height": 1.7759
+    },
+    {
+      "targetIndex": 5,
+      "name": "Asadollahi-Keyvisual-for-motion",
+      "type": "video",
+      "image": "targets/images/Asadollahi-Keyvisual-for-motion.jpg",
+      "video": "videos/Asadollahi-Keyvisual-for-motion.mp4",
+      "width": 1,
+      "height": 1.7778
+    },
+    {
+      "targetIndex": 6,
+      "name": "SocialMedia-032",
+      "type": "video",
+      "image": "targets/images/SocialMedia-032.jpg",
+      "video": "videos/SocialMedia-032.mp4",
+      "width": 1,
+      "height": 1.7778
+    },
+    {
+      "targetIndex": 7,
+      "name": "IMG_9553",
+      "type": "model",
+      "image": "targets/images/IMG_9553.jpg",
+      "model": "models/IMG_9553.glb",
+      "scale": 0.01282,
+      "position": [
+        0.03,
+        0,
+        0.4
+      ],
+      "rotation": [
+        93,
+        0,
+        0
+      ],
+      "rotate": true,
+      "rotateSpeed": 15
+    }
+  ]
+}
